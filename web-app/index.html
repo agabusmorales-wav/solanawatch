@@ -751,6 +751,46 @@
             <div class="tile-value" id="tileValSoilT">29.8<span>°C</span></div>
             <div class="tile-sub" id="tileNoteSoilT">Katamtamang init</div>
           </div>
+
+          <!-- Tile 5: Air Humidity -->
+          <div class="metric-tile" onclick="openModal('air_rh')">
+            <div class="tile-top">
+              <span class="tile-name" id="nameAirRH">Alinsangan ng Hangin</span>
+              <span class="tile-badge badge-danger" id="tileBadgeAirRH">Mataas</span>
+            </div>
+            <div class="tile-value" id="tileValAirRH">94.2<span>%</span></div>
+            <div class="tile-sub" id="tileNoteAirRH">DHT22 Canopy RH</div>
+          </div>
+
+          <!-- Tile 6: Leaf Temperature -->
+          <div class="metric-tile" onclick="openModal('leaf_temp')">
+            <div class="tile-top">
+              <span class="tile-name" id="nameLeafT">Temperatura ng Dahon</span>
+              <span class="tile-badge badge-safe" id="tileBadgeLeafT">Normal</span>
+            </div>
+            <div class="tile-value" id="tileValLeafT">21.1<span>°C</span></div>
+            <div class="tile-sub" id="tileNoteLeafT">RS485 Leaf Probe</div>
+          </div>
+
+          <!-- Tile 7: Leaf Humidity -->
+          <div class="metric-tile" onclick="openModal('leaf_rh')">
+            <div class="tile-top">
+              <span class="tile-name" id="nameLeafRH">Halumigmig sa Dahon</span>
+              <span class="tile-badge badge-danger" id="tileBadgeLeafRH">Basa</span>
+            </div>
+            <div class="tile-value" id="tileValLeafRH">92.0<span>%</span></div>
+            <div class="tile-sub" id="tileNoteLeafRH">RS485 Leaf RH</div>
+          </div>
+
+          <!-- Tile 8: Dew Point & VPD -->
+          <div class="metric-tile" onclick="openModal('dew_vpd')">
+            <div class="tile-top">
+              <span class="tile-name" id="nameDewVpd">Dew Point / VPD</span>
+              <span class="tile-badge badge-warning" id="tileBadgeDewVpd">0.15 kPa</span>
+            </div>
+            <div class="tile-value" id="tileValDewVpd">20.4<span>°C</span></div>
+            <div class="tile-sub" id="tileNoteDewVpd">Puntos ng hamog</div>
+          </div>
         </div>
 
         <!-- 48-Hour Rain Forecast Card -->
@@ -925,6 +965,11 @@
         lblAir: "Temperatura ng Hangin",
         lblSoilM: "Tubig sa Lupa",
         lblSoilT: "Temperatura ng Lupa",
+        lblAirRH: "Alinsangan ng Hangin",
+        lblLeafT: "Temperatura ng Dahon",
+        lblLeafRH: "Halumigmig sa Dahon",
+        lblDewVpd: "Dew Point / VPD",
+        dewSub: "Puntos ng hamog",
 
         historyTitle: "KASAYSAYAN NG PANAHON",
         chartTitle: "Basa ng Dahon (Huling 24 Oras)",
@@ -1034,6 +1079,11 @@
         lblAir: "Air Temperature",
         lblSoilM: "Soil Moisture",
         lblSoilT: "Soil Temperature",
+        lblAirRH: "Air Humidity",
+        lblLeafT: "Leaf Temperature",
+        lblLeafRH: "Leaf Humidity",
+        lblDewVpd: "Dew Point / VPD",
+        dewSub: "Condensation point",
 
         historyTitle: "WEATHER HISTORY",
         chartTitle: "Leaf Wetness (Past 24 Hours)",
@@ -1127,10 +1177,21 @@
 
     // Raw Sensor Scenarios
     const rawScenarios = {
-      high: { lwd: 11.8, airT: 21.4, airRH: 94.2, soilM: 78.4, soilT: 29.8, theme: 'danger-theme' },
-      moderate: { lwd: 7.4, airT: 19.8, airRH: 88.5, soilM: 64.2, soilT: 26.5, theme: 'warning-theme' },
-      safe: { lwd: 1.2, airT: 26.8, airRH: 64.0, soilM: 52.0, soilT: 23.4, theme: 'safe-theme' }
+      high: { lwd: 11.8, airT: 21.4, airRH: 94.2, soilM: 78.4, soilT: 29.8, leafT: 21.1, leafRH: 92.0, theme: 'danger-theme' },
+      moderate: { lwd: 7.4, airT: 19.8, airRH: 88.5, soilM: 64.2, soilT: 26.5, leafT: 19.5, leafRH: 78.0, theme: 'warning-theme' },
+      safe: { lwd: 1.2, airT: 26.8, airRH: 64.0, soilM: 52.0, soilT: 23.4, leafT: 27.2, leafRH: 35.0, theme: 'safe-theme' }
     };
+
+    function calcDewPointAndVpd(tempC, rhPct) {
+      if (tempC === null || rhPct === null || rhPct <= 0) return { dewPoint: null, vpd: null };
+      const a = 17.27;
+      const b = 237.7;
+      const alpha = ((a * tempC) / (b + tempC)) + Math.log(rhPct / 100.0);
+      const dewPoint = (b * alpha) / (a - alpha);
+      const svp = 0.6108 * Math.exp((17.27 * tempC) / (tempC + 237.3));
+      const vpd = svp * (1 - (rhPct / 100.0));
+      return { dewPoint, vpd: Math.max(0, vpd) };
+    }
 
     let activeScenarioKey = 'high';
 
@@ -1168,6 +1229,10 @@
       document.getElementById('nameAir').innerText = d.lblAir;
       document.getElementById('nameSoilM').innerText = d.lblSoilM;
       document.getElementById('nameSoilT').innerText = d.lblSoilT;
+      document.getElementById('nameAirRH').innerText = d.lblAirRH;
+      document.getElementById('nameLeafT').innerText = d.lblLeafT;
+      document.getElementById('nameLeafRH').innerText = d.lblLeafRH;
+      document.getElementById('nameDewVpd').innerText = d.lblDewVpd;
 
       // Update History Tab
       document.getElementById('historyTitle').innerText = d.historyTitle;
@@ -1239,6 +1304,27 @@
       document.getElementById('tileValSoilT').innerHTML = `${raw.soilT}<span>°C</span>`;
       document.getElementById('tileBadgeSoilT').innerText = s.soilTBadge;
       document.getElementById('tileNoteSoilT').innerText = s.soilTNote;
+
+      document.getElementById('tileValAirRH').innerHTML = `${raw.airRH.toFixed(1)}<span>%</span>`;
+      document.getElementById('tileBadgeAirRH').innerText = raw.airRH >= 85 ? 'High' : 'Normal';
+      document.getElementById('tileBadgeAirRH').className = `tile-badge ${raw.airRH >= 90 ? 'badge-danger' : raw.airRH >= 80 ? 'badge-warning' : 'badge-safe'}`;
+      document.getElementById('tileNoteAirRH').innerText = 'DHT22 Canopy RH';
+
+      document.getElementById('tileValLeafT').innerHTML = `${raw.leafT.toFixed(1)}<span>°C</span>`;
+      document.getElementById('tileBadgeLeafT').innerText = 'Normal';
+      document.getElementById('tileBadgeLeafT').className = 'tile-badge badge-safe';
+      document.getElementById('tileNoteLeafT').innerText = `ΔT ${(raw.leafT - raw.airT >= 0 ? '+' : '')}${(raw.leafT - raw.airT).toFixed(1)}°C`;
+
+      document.getElementById('tileValLeafRH').innerHTML = `${raw.leafRH.toFixed(1)}<span>%</span>`;
+      document.getElementById('tileBadgeLeafRH').innerText = s.lwdBadge;
+      document.getElementById('tileBadgeLeafRH').className = `tile-badge ${key === 'high' ? 'badge-danger' : key === 'moderate' ? 'badge-warning' : 'badge-safe'}`;
+      document.getElementById('tileNoteLeafRH').innerText = 'RS485 Leaf RH';
+
+      const dv = calcDewPointAndVpd(raw.airT, raw.airRH);
+      document.getElementById('tileValDewVpd').innerHTML = `${dv.dewPoint.toFixed(1)}<span>°C</span>`;
+      document.getElementById('tileBadgeDewVpd').innerText = `${dv.vpd.toFixed(2)} kPa`;
+      document.getElementById('tileBadgeDewVpd').className = `tile-badge ${dv.vpd < 0.4 ? 'badge-warning' : 'badge-safe'}`;
+      document.getElementById('tileNoteDewVpd').innerText = d.dewSub;
 
       // Redraw chart
       drawOverviewChart();
@@ -1336,6 +1422,60 @@
         document.getElementById('tileValSoilT').innerHTML = `--<span>°C</span>`;
         document.getElementById('tileBadgeSoilT').innerText = d.sensorOfflineBadge;
         document.getElementById('tileNoteSoilT').innerText = d.sensorOfflineNote;
+      }
+
+      // Dedicated Air Humidity Tile
+      if (airRHNum !== null) {
+        document.getElementById('tileValAirRH').innerHTML = `${airRHNum.toFixed(1)}<span>%</span>`;
+        document.getElementById('tileBadgeAirRH').innerText = airRHNum >= 90 ? '>=90%' : airRHNum >= 80 ? '>=80%' : 'Normal';
+        document.getElementById('tileBadgeAirRH').className = `tile-badge ${airRHNum >= 90 ? 'badge-danger' : airRHNum >= 80 ? 'badge-warning' : 'badge-safe'}`;
+        document.getElementById('tileNoteAirRH').innerText = 'DHT22 Canopy RH';
+      } else {
+        document.getElementById('tileValAirRH').innerHTML = `--<span>%</span>`;
+        document.getElementById('tileBadgeAirRH').innerText = d.sensorOfflineBadge;
+        document.getElementById('tileBadgeAirRH').className = 'tile-badge badge-warning';
+        document.getElementById('tileNoteAirRH').innerText = d.sensorOfflineNote;
+      }
+
+      // Dedicated Leaf Temperature Tile
+      if (leafTNum !== null) {
+        document.getElementById('tileValLeafT').innerHTML = `${leafTNum.toFixed(1)}<span>°C</span>`;
+        const delta = airTNum !== null ? (leafTNum - airTNum) : null;
+        document.getElementById('tileBadgeLeafT').innerText = delta !== null && delta > 1.5 ? 'Warm' : 'Normal';
+        document.getElementById('tileBadgeLeafT').className = `tile-badge ${delta !== null && delta > 1.5 ? 'badge-warning' : 'badge-safe'}`;
+        document.getElementById('tileNoteLeafT').innerText = delta !== null ? `ΔT ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}°C` : 'RS485 Leaf Probe';
+      } else {
+        document.getElementById('tileValLeafT').innerHTML = `--<span>°C</span>`;
+        document.getElementById('tileBadgeLeafT').innerText = d.sensorOfflineBadge;
+        document.getElementById('tileBadgeLeafT').className = 'tile-badge badge-warning';
+        document.getElementById('tileNoteLeafT').innerText = d.sensorOfflineNote;
+      }
+
+      // Dedicated Leaf Humidity Tile
+      if (leafRHNum !== null) {
+        document.getElementById('tileValLeafRH').innerHTML = `${leafRHNum.toFixed(1)}<span>%</span>`;
+        document.getElementById('tileBadgeLeafRH').innerText = leafRHNum >= 80 ? s.lwdBadge : leafRHNum >= 50 ? 'Damp' : 'Dry';
+        document.getElementById('tileBadgeLeafRH').className = `tile-badge ${leafRHNum >= 80 ? 'badge-danger' : leafRHNum >= 50 ? 'badge-warning' : 'badge-safe'}`;
+        document.getElementById('tileNoteLeafRH').innerText = 'RS485 Leaf RH';
+      } else {
+        document.getElementById('tileValLeafRH').innerHTML = `--<span>%</span>`;
+        document.getElementById('tileBadgeLeafRH').innerText = d.sensorOfflineBadge;
+        document.getElementById('tileBadgeLeafRH').className = 'tile-badge badge-warning';
+        document.getElementById('tileNoteLeafRH').innerText = d.sensorOfflineNote;
+      }
+
+      // Dew Point & VPD Tile
+      const dv = calcDewPointAndVpd(airTNum, airRHNum);
+      if (dv.dewPoint !== null && dv.vpd !== null) {
+        document.getElementById('tileValDewVpd').innerHTML = `${dv.dewPoint.toFixed(1)}<span>°C</span>`;
+        document.getElementById('tileBadgeDewVpd').innerText = `${dv.vpd.toFixed(2)} kPa`;
+        document.getElementById('tileBadgeDewVpd').className = `tile-badge ${dv.vpd < 0.4 ? 'badge-warning' : 'badge-safe'}`;
+        document.getElementById('tileNoteDewVpd').innerText = d.dewSub;
+      } else {
+        document.getElementById('tileValDewVpd').innerHTML = `--<span>°C</span>`;
+        document.getElementById('tileBadgeDewVpd').innerText = d.sensorOfflineBadge;
+        document.getElementById('tileBadgeDewVpd').className = 'tile-badge badge-warning';
+        document.getElementById('tileNoteDewVpd').innerText = d.sensorOfflineNote;
       }
 
       // Battery & Solar
@@ -1603,6 +1743,54 @@
           title: "Soil Temperature",
           body: `<p>Measures subsurface temperature at 10cm depth.</p>
                  <p style="margin-top:8px;">Temperatures between <strong>28°C and 32°C</strong> accelerate bacterial wilt multiplication in moist soil.</p>`
+        }
+      },
+      air_rh: {
+        tl: {
+          title: "Alinsangan ng Hangin (Air Humidity)",
+          body: `<p>Sinusukat ng DHT22 sensor ang dami ng singaw ng tubig sa hangin sa paligid ng tanim.</p>
+                 <p style="margin-top:8px;">Kapag ang alinsangan ay umabot sa <strong>90% pataas</strong>, mas mabilis kumalat ang amag sa dahon.</p>`
+        },
+        en: {
+          title: "Air Relative Humidity",
+          body: `<p>Measures water vapor saturation in the canopy air via the DHT22 sensor.</p>
+                 <p style="margin-top:8px;">Relative humidity at or above <strong>90%</strong> strongly favors Late Blight sporulation.</p>`
+        }
+      },
+      leaf_temp: {
+        tl: {
+          title: "Temperatura ng Dahon (Leaf Temp)",
+          body: `<p>Sinusukat ng RS485 leaf sensor ang eksaktong init o lamig sa ibabaw ng dahon.</p>
+                 <p style="margin-top:8px;">Kung mas mainit ang dahon kaysa hangin (<strong>ΔT > +1.5°C</strong>), maaaring kulang sa tubig ang halaman.</p>`
+        },
+        en: {
+          title: "Leaf Surface Temperature",
+          body: `<p>Measures foliar surface temperature directly from the RS485 Modbus leaf probe.</p>
+                 <p style="margin-top:8px;">A positive leaf-to-air temperature differential (<strong>ΔT > +1.5°C</strong>) can indicate stomatal closure or water stress.</p>`
+        }
+      },
+      leaf_rh: {
+        tl: {
+          title: "Halumigmig sa Dahon (Leaf Humidity)",
+          body: `<p>Sinusukat ang agarang basa o halumigmig sa ibabaw ng dahon (0%–100%).</p>
+                 <p style="margin-top:8px;">Kapag mataas ang halumigmig sa dahon, tuloy-tuloy ang pagbilang ng Leaf Wetness Duration.</p>`
+        },
+        en: {
+          title: "Leaf Surface Humidity",
+          body: `<p>Measures instantaneous foliar surface wetness percentage (0%–100%) from the RS485 leaf sensor.</p>
+                 <p style="margin-top:8px;">Elevated leaf humidity indicates active dew or rain film on the foliage.</p>`
+        }
+      },
+      dew_vpd: {
+        tl: {
+          title: "Dew Point at VPD",
+          body: `<p>Ang <strong>Dew Point</strong> ang temperaturang magsisimulang mamuo ang hamog sa dahon. Ang <strong>VPD</strong> ay nagpapakita kung gaano kabilis matuyo ang dahon.</p>
+                 <p style="margin-top:8px;">Mababang VPD (&lt;0.4 kPa) ay nangangahulugang mabagal matuyo ang basa sa dahon.</p>`
+        },
+        en: {
+          title: "Dew Point & Vapor Pressure Deficit (VPD)",
+          body: `<p><strong>Dew Point</strong> is the temperature where condensation forms on leaves. <strong>VPD</strong> indicates atmospheric drying power.</p>
+                 <p style="margin-top:8px;">Low VPD (&lt;0.4 kPa) means slow foliar drying and higher fungal risk.</p>`
         }
       }
     };

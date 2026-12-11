@@ -1187,6 +1187,70 @@
                 <strong style="color: var(--apple-orange);" id="metaSoilTStatus">Optimal Bacterial Zone</strong>
               </div>
             </div>
+
+            <!-- Tile 5: Air Relative Humidity -->
+            <div class="mac-metric-tile" onclick="openMacModal('air_rh')">
+              <div class="tile-top">
+                <span class="tile-name">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+                  Air Relative Humidity
+                </span>
+                <span class="tile-badge badge-red" id="badgeAirRhOnly">≥90% RH</span>
+              </div>
+              <div class="tile-value-big" id="valAirRh">94.2 <span>%</span></div>
+              <div class="tile-bottom-meta">
+                <span>DHT22 Canopy RH</span>
+                <strong style="color: var(--apple-red);" id="metaAirRhStatus">High Sporulation Risk</strong>
+              </div>
+            </div>
+
+            <!-- Tile 6: Leaf Surface Temperature -->
+            <div class="mac-metric-tile" onclick="openMacModal('leaf_temp')">
+              <div class="tile-top">
+                <span class="tile-name">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+                  Leaf Surface Temp
+                </span>
+                <span class="tile-badge badge-green" id="badgeLeafTemp">ΔT -0.3°C</span>
+              </div>
+              <div class="tile-value-big" id="valLeafTemp">21.1 <span>°C</span></div>
+              <div class="tile-bottom-meta">
+                <span>Modbus IP68 Leaf Probe</span>
+                <strong style="color: var(--apple-green);" id="metaLeafTempStatus">Normal Canopy Balance</strong>
+              </div>
+            </div>
+
+            <!-- Tile 7: Leaf Surface Humidity -->
+            <div class="mac-metric-tile" onclick="openMacModal('leaf_rh')">
+              <div class="tile-top">
+                <span class="tile-name">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+                  Leaf Surface Humidity
+                </span>
+                <span class="tile-badge badge-red" id="badgeLeafRh">Wet</span>
+              </div>
+              <div class="tile-value-big" id="valLeafRh">92.0 <span>%</span></div>
+              <div class="tile-bottom-meta">
+                <span>Modbus IP68 Leaf RH</span>
+                <strong style="color: var(--apple-red);" id="metaLeafRhStatus">Active Surface Film</strong>
+              </div>
+            </div>
+
+            <!-- Tile 8: Dew Point & VPD -->
+            <div class="mac-metric-tile" onclick="openMacModal('dew_vpd')">
+              <div class="tile-top">
+                <span class="tile-name">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/></svg>
+                  Dew Point & VPD
+                </span>
+                <span class="tile-badge badge-amber" id="badgeDewVpd">0.15 kPa</span>
+              </div>
+              <div class="tile-value-big" id="valDewVpd">20.4 <span>°C</span></div>
+              <div class="tile-bottom-meta">
+                <span>Derived Psychrometric</span>
+                <strong style="color: var(--apple-orange);" id="metaDewVpdStatus">Slow Foliar Drying</strong>
+              </div>
+            </div>
           </section>
 
           <!-- ROW 2.5: 48-Hour Meteorological Forecast & Hardware Power Autonomy Grid -->
@@ -1398,6 +1462,8 @@
         airRh: 94.2,
         soilM: 78.4,
         soilT: 29.8,
+        leafTemp: 21.1,
+        leafRh: 92.0,
         lwdBadge: "Critical (>=10h)",
         lwdBadgeClass: "badge-red",
         rhBadge: "94.2% RH",
@@ -1422,6 +1488,8 @@
         airRh: 88.5,
         soilM: 64.2,
         soilT: 26.5,
+        leafTemp: 19.5,
+        leafRh: 78.0,
         lwdBadge: "Warning (Rising)",
         lwdBadgeClass: "badge-amber",
         rhBadge: "88.5% RH",
@@ -1446,6 +1514,8 @@
         airRh: 64.0,
         soilM: 52.0,
         soilT: 23.4,
+        leafTemp: 27.2,
+        leafRh: 35.0,
         lwdBadge: "Optimal (Dry)",
         lwdBadgeClass: "badge-green",
         rhBadge: "64.0% RH",
@@ -1461,6 +1531,17 @@
     };
 
     let activeScenario = 'high';
+
+    function calcDesktopDewAndVpd(tempC, rhPct) {
+      if (tempC === null || rhPct === null || rhPct <= 0) return { dewPoint: null, vpd: null };
+      const a = 17.27;
+      const b = 237.7;
+      const alpha = ((a * tempC) / (b + tempC)) + Math.log(rhPct / 100.0);
+      const dewPoint = (b * alpha) / (a - alpha);
+      const svp = 0.6108 * Math.exp((17.27 * tempC) / (tempC + 237.3));
+      const vpd = Math.max(0, svp * (1 - (rhPct / 100.0)));
+      return { dewPoint, vpd };
+    }
 
     function applyScenario(key) {
       activeScenario = key;
@@ -1492,6 +1573,23 @@
 
       document.getElementById('valSoilT').innerHTML = `${data.soilT} <span>°C</span>`;
       document.getElementById('badgeSoilT').innerText = data.soilTBadge;
+
+      document.getElementById('valAirRh').innerHTML = `${data.airRh.toFixed(1)} <span>%</span>`;
+      document.getElementById('badgeAirRhOnly').innerText = data.airRh >= 90 ? '≥90% RH' : data.airRh >= 80 ? '≥80% RH' : 'Normal';
+      document.getElementById('badgeAirRhOnly').className = `tile-badge ${data.airRh >= 90 ? 'badge-red' : data.airRh >= 80 ? 'badge-amber' : 'badge-green'}`;
+
+      document.getElementById('valLeafTemp').innerHTML = `${data.leafTemp.toFixed(1)} <span>°C</span>`;
+      const deltaT = data.leafTemp - data.airTemp;
+      document.getElementById('badgeLeafTemp').innerText = `ΔT ${deltaT >= 0 ? '+' : ''}${deltaT.toFixed(1)}°C`;
+
+      document.getElementById('valLeafRh').innerHTML = `${data.leafRh.toFixed(1)} <span>%</span>`;
+      document.getElementById('badgeLeafRh').innerText = data.leafRh >= 80 ? 'Wet' : data.leafRh >= 50 ? 'Damp' : 'Dry';
+      document.getElementById('badgeLeafRh').className = `tile-badge ${data.leafRh >= 80 ? 'badge-red' : data.leafRh >= 50 ? 'badge-amber' : 'badge-green'}`;
+
+      const dv = calcDesktopDewAndVpd(data.airTemp, data.airRh);
+      document.getElementById('valDewVpd').innerHTML = `${dv.dewPoint.toFixed(1)} <span>°C</span>`;
+      document.getElementById('badgeDewVpd').innerText = `${dv.vpd.toFixed(2)} kPa`;
+      document.getElementById('badgeDewVpd').className = `tile-badge ${dv.vpd < 0.4 ? 'badge-amber' : 'badge-green'}`;
 
       // Update Actions
       document.getElementById('actTitle1').innerText = data.act1Title;
@@ -1623,6 +1721,76 @@
         document.getElementById('badgeSoilT').innerText = 'DS18B20 Fault';
         const metaSoilT = document.getElementById('metaSoilTStatus');
         if (metaSoilT) metaSoilT.innerText = 'Sensor Not Found';
+      }
+
+      // Dedicated Air Relative Humidity Tile
+      const valAirRhEl = document.getElementById('valAirRh');
+      const badgeAirRhOnly = document.getElementById('badgeAirRhOnly');
+      const metaAirRh = document.getElementById('metaAirRhStatus');
+      if (airRHNum !== null) {
+        if (valAirRhEl) valAirRhEl.innerHTML = `${airRHNum.toFixed(1)} <span>%</span>`;
+        if (badgeAirRhOnly) {
+          badgeAirRhOnly.innerText = airRHNum >= 90 ? '≥90% RH' : airRHNum >= 80 ? '≥80% RH' : 'Normal';
+          badgeAirRhOnly.className = `tile-badge ${airRHNum >= 90 ? 'badge-red' : airRHNum >= 80 ? 'badge-amber' : 'badge-green'}`;
+        }
+        if (metaAirRh) metaAirRh.innerText = airRHNum >= 85 ? 'High Sporulation Risk' : 'Normal Canopy Air';
+      } else {
+        if (valAirRhEl) valAirRhEl.innerHTML = `-- <span>%</span>`;
+        if (badgeAirRhOnly) { badgeAirRhOnly.innerText = 'DHT22 Fault'; badgeAirRhOnly.className = 'tile-badge badge-amber'; }
+        if (metaAirRh) metaAirRh.innerText = 'Sensor Disconnected';
+      }
+
+      // Dedicated Leaf Surface Temperature Tile
+      const valLeafTempEl = document.getElementById('valLeafTemp');
+      const badgeLeafTemp = document.getElementById('badgeLeafTemp');
+      const metaLeafTemp = document.getElementById('metaLeafTempStatus');
+      if (leafTNum !== null) {
+        if (valLeafTempEl) valLeafTempEl.innerHTML = `${leafTNum.toFixed(1)} <span>°C</span>`;
+        const delta = airTNum !== null ? (leafTNum - airTNum) : null;
+        if (badgeLeafTemp) {
+          badgeLeafTemp.innerText = delta !== null ? `ΔT ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}°C` : 'Active';
+          badgeLeafTemp.className = `tile-badge ${delta !== null && delta > 1.5 ? 'badge-amber' : 'badge-green'}`;
+        }
+        if (metaLeafTemp) metaLeafTemp.innerText = delta !== null && delta > 1.5 ? 'Elevated Leaf Heat' : 'Normal Canopy Balance';
+      } else {
+        if (valLeafTempEl) valLeafTempEl.innerHTML = `-- <span>°C</span>`;
+        if (badgeLeafTemp) { badgeLeafTemp.innerText = 'RS485 Offline'; badgeLeafTemp.className = 'tile-badge badge-amber'; }
+        if (metaLeafTemp) metaLeafTemp.innerText = 'Leaf sensor no response';
+      }
+
+      // Dedicated Leaf Surface Humidity Tile
+      const valLeafRhEl = document.getElementById('valLeafRh');
+      const badgeLeafRh = document.getElementById('badgeLeafRh');
+      const metaLeafRh = document.getElementById('metaLeafRhStatus');
+      if (leafRHNum !== null) {
+        if (valLeafRhEl) valLeafRhEl.innerHTML = `${leafRHNum.toFixed(1)} <span>%</span>`;
+        if (badgeLeafRh) {
+          badgeLeafRh.innerText = leafRHNum >= 80 ? 'Wet' : leafRHNum >= 50 ? 'Damp' : 'Dry';
+          badgeLeafRh.className = `tile-badge ${leafRHNum >= 80 ? 'badge-red' : leafRHNum >= 50 ? 'badge-amber' : 'badge-green'}`;
+        }
+        if (metaLeafRh) metaLeafRh.innerText = leafRHNum >= 80 ? 'Active Surface Film' : leafRHNum >= 50 ? 'Damp Surface' : 'Foliar Surface Dry';
+      } else {
+        if (valLeafRhEl) valLeafRhEl.innerHTML = `-- <span>%</span>`;
+        if (badgeLeafRh) { badgeLeafRh.innerText = 'RS485 Offline'; badgeLeafRh.className = 'tile-badge badge-amber'; }
+        if (metaLeafRh) metaLeafRh.innerText = 'Leaf sensor no response';
+      }
+
+      // Dew Point & VPD Tile
+      const dv = calcDesktopDewAndVpd(airTNum, airRHNum);
+      const valDewEl = document.getElementById('valDewVpd');
+      const badgeDewEl = document.getElementById('badgeDewVpd');
+      const metaDewEl = document.getElementById('metaDewVpdStatus');
+      if (dv.dewPoint !== null && dv.vpd !== null) {
+        if (valDewEl) valDewEl.innerHTML = `${dv.dewPoint.toFixed(1)} <span>°C</span>`;
+        if (badgeDewEl) {
+          badgeDewEl.innerText = `${dv.vpd.toFixed(2)} kPa`;
+          badgeDewEl.className = `tile-badge ${dv.vpd < 0.4 ? 'badge-amber' : 'badge-green'}`;
+        }
+        if (metaDewEl) metaDewEl.innerText = dv.vpd < 0.4 ? 'Slow Foliar Drying' : 'Healthy Transpiration';
+      } else {
+        if (valDewEl) valDewEl.innerHTML = `-- <span>°C</span>`;
+        if (badgeDewEl) { badgeDewEl.innerText = 'Unavailable'; badgeDewEl.className = 'tile-badge badge-amber'; }
+        if (metaDewEl) metaDewEl.innerText = 'Requires Air Temp & RH';
       }
 
       // Update Advisories
@@ -1961,6 +2129,30 @@
         content.innerHTML = `
           <p><strong>1-Wire Bus Interface:</strong> Waterproof stainless steel probe inserted at 10cm depth connected to GPIO 4 with a 4.7k&Omega; pullup resistor.</p>
           <p><strong>Hydrothermal Multiplication:</strong> Soil temperatures between 28°C–35°C trigger the peak multiplication factor for bacterial wilt.</p>
+        `;
+      } else if (type === 'air_rh') {
+        title.innerText = "Canopy Air Relative Humidity (DHT22)";
+        content.innerHTML = `
+          <p><strong>Dedicated Humidity Readout:</strong> Displays the exact atmospheric relative humidity percentage inside the Stevenson radiation shield.</p>
+          <p><strong>Pathology Threshold:</strong> Relative humidity &ge; 90% combined with wet leaves accelerates Late Blight sporangia germination.</p>
+        `;
+      } else if (type === 'leaf_temp') {
+        title.innerText = "Leaf Surface Temperature (RS485 Modbus)";
+        content.innerHTML = `
+          <p><strong>Foliar Thermal Telemetry:</strong> Direct leaf-surface temperature reading from the IP68 dielectric leaf sensor over RS485.</p>
+          <p><strong>Canopy Stress Indicator:</strong> Comparing Leaf Temp to Air Temp (&Delta;T) helps spot stomatal closure and early water stress.</p>
+        `;
+      } else if (type === 'leaf_rh') {
+        title.innerText = "Leaf Surface Humidity (RS485 Modbus)";
+        content.innerHTML = `
+          <p><strong>Instantaneous Surface Wetness (%):</strong> Shows the live 0%–100% moisture reading on the dielectric leaf grid.</p>
+          <p><strong>Wetness Accumulation:</strong> Values above the wetness threshold increment the continuous Leaf Wetness Duration counter.</p>
+        `;
+      } else if (type === 'dew_vpd') {
+        title.innerText = "Dew Point & Vapor Pressure Deficit (VPD)";
+        content.innerHTML = `
+          <p><strong>Dew Point (°C):</strong> The temperature at which atmospheric moisture condenses onto cool leaf surfaces.</p>
+          <p><strong>VPD (kPa):</strong> Measures air drying capacity. Values &lt; 0.4 kPa indicate slow leaf drying and prolonged fungal wetness.</p>
         `;
       } else {
         title.innerText = "Agronomic Decision Support Protocols";
