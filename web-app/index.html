@@ -951,6 +951,13 @@
         batteryLabel: "Baterya",
         batteryRemain: "Tumatagal pa ng",
         solarStatus: "Nagkakarga",
+        solarWeak: "Mahina ang Araw",
+        solarNoSun: "Walang Araw",
+        solarUnavailable: "Walang Sensor",
+        battUnavailable: "Walang sensor ng baterya",
+        sensorOfflineBadge: "Walang Sensor",
+        sensorOfflineNote: "Hindi nakakonekta",
+        connectedLabel: "Nakakonekta",
         nodeOnline: "● Aktibo",
         nodeStandby: "○ Hindi Aktibo",
         alertTapHint: "Pindutin para sa gabay",
@@ -1053,6 +1060,13 @@
         batteryLabel: "Battery",
         batteryRemain: "Remaining:",
         solarStatus: "Charging",
+        solarWeak: "Sun Too Weak",
+        solarNoSun: "No Sun",
+        solarUnavailable: "No Sensor",
+        battUnavailable: "No battery sensor",
+        sensorOfflineBadge: "Disconnected",
+        sensorOfflineNote: "Sensor unplugged",
+        connectedLabel: "Connected",
         nodeOnline: "● Online",
         nodeStandby: "○ Offline",
         alertTapHint: "Tap for advisory",
@@ -1177,8 +1191,12 @@
       document.getElementById('researchDesc').innerText = d.researchDesc;
       document.getElementById('researchBtn').innerText = d.researchBtn;
 
-      // Re-apply scenario texts in current language
-      setScenario(activeScenarioKey);
+      // Re-apply scenario or live telemetry texts in current language
+      if (lastLiveTelemetry) {
+        updateWithLiveTelemetry(lastLiveTelemetry);
+      } else {
+        setScenario(activeScenarioKey);
+      }
 
       // Re-apply weather forecast
       loadMobileForecast();
@@ -1227,19 +1245,41 @@
     }
 
     // --- Live Hardware Connection & Telemetry Ingestion ---
-    function updateWithLiveTelemetry(raw) {
-      const airT = parseFloat(raw.air_temperature ?? 21.4).toFixed(1);
-      const airRH = parseFloat(raw.relative_humidity ?? 90.0).toFixed(1);
-      const soilT = parseFloat(raw.soil_temperature ?? 25.0).toFixed(1);
-      const soilM = parseFloat(raw.soil_moisture ?? 70.0).toFixed(1);
-      const lwd = parseFloat(raw.leaf_wetness_hours ?? (raw.leaf_wetness ? (raw.leaf_wetness > 15 ? 8.5 : 0.5) : 10.0)).toFixed(1);
+    let lastLiveTelemetry = null;
+    let liveHistoryPoints = [];
 
-      const isHigh = lwd >= 10.0 || soilM >= 75.0;
-      const isMod = (lwd >= 6.0 && lwd < 10.0) || (soilM >= 60.0 && soilM < 75.0);
-      const key = isHigh ? 'high' : (isMod ? 'moderate' : 'safe');
+    function toNumOrNull(val) {
+      if (val === null || val === undefined || val === '') return null;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function updateWithLiveTelemetry(raw) {
+      lastLiveTelemetry = raw;
+      const d = farmerDict[currentLang];
+
+      const airTNum = toNumOrNull(raw.air_temperature ?? raw.air_temp_c);
+      const airRHNum = toNumOrNull(raw.relative_humidity ?? raw.air_rh_pct);
+      const soilTNum = toNumOrNull(raw.soil_temperature ?? raw.soil_temp_c);
+      const soilMNum = toNumOrNull(raw.soil_moisture ?? raw.soil_moist_pct);
+      const leafTNum = toNumOrNull(raw.leaf_temperature ?? raw.leaf_temp_c);
+      const leafRHNum = toNumOrNull(raw.leaf_wetness ?? raw.leaf_rh_pct);
+      const lwdNum = toNumOrNull(raw.leaf_wetness_hours) ?? 0.0;
+      const lwd = lwdNum.toFixed(1);
+
+      const overallRisk = raw.disease_analysis?.overall_risk;
+      let key = 'safe';
+      if (overallRisk === 'HIGH') key = 'high';
+      else if (overallRisk === 'MODERATE') key = 'moderate';
+      else if (!overallRisk) {
+        const isHigh = lwdNum >= 10.0 || (soilMNum !== null && soilMNum >= 75.0);
+        const isMod = (lwdNum >= 6.0 && lwdNum < 10.0) || (soilMNum !== null && soilMNum >= 60.0 && soilMNum < 75.0);
+        key = isHigh ? 'high' : (isMod ? 'moderate' : 'safe');
+      }
+      const isHigh = key === 'high';
+      const isMod = key === 'moderate';
       activeScenarioKey = key;
 
-      const d = farmerDict[currentLang];
       const s = d[key];
 
       // Update Banner
@@ -1258,33 +1298,91 @@
 
       // Update Tiles
       document.getElementById('tileValLWD').innerHTML = `${lwd} <span id="unitHours">${d.unitHours}</span>`;
-      document.getElementById('tileBadgeLWD').innerText = s.lwdBadge;
-      document.getElementById('tileBadgeLWD').className = `tile-badge ${isHigh ? 'badge-danger' : isMod ? 'badge-warning' : 'badge-safe'}`;
-      document.getElementById('tileNoteLWD').innerText = s.lwdNote;
+      if (raw.sensor_status && raw.sensor_status.leaf === false && leafTNum === null && leafRHNum === null) {
+        document.getElementById('tileBadgeLWD').innerText = d.sensorOfflineBadge;
+        document.getElementById('tileBadgeLWD').className = 'tile-badge badge-warning';
+        document.getElementById('tileNoteLWD').innerText = d.sensorOfflineNote;
+      } else {
+        document.getElementById('tileBadgeLWD').innerText = leafRHNum !== null ? `${leafRHNum.toFixed(0)}% RH` : s.lwdBadge;
+        document.getElementById('tileBadgeLWD').className = `tile-badge ${isHigh ? 'badge-danger' : isMod ? 'badge-warning' : 'badge-safe'}`;
+        document.getElementById('tileNoteLWD').innerText = leafTNum !== null ? `${leafTNum.toFixed(1)}°C • ${s.lwdNote}` : s.lwdNote;
+      }
 
-      document.getElementById('tileValAir').innerHTML = `${airT}<span>°C</span>`;
-      document.getElementById('tileBadgeAir').innerText = `${airRH}% ${s.airBadge}`;
-      document.getElementById('tileNoteAir').innerText = s.airNote;
+      if (airTNum !== null && airRHNum !== null) {
+        document.getElementById('tileValAir').innerHTML = `${airTNum.toFixed(1)}<span>°C</span>`;
+        document.getElementById('tileBadgeAir').innerText = `${airRHNum.toFixed(1)}% ${s.airBadge}`;
+        document.getElementById('tileNoteAir').innerText = s.airNote;
+      } else {
+        document.getElementById('tileValAir').innerHTML = `--<span>°C</span>`;
+        document.getElementById('tileBadgeAir').innerText = d.sensorOfflineBadge;
+        document.getElementById('tileNoteAir').innerText = d.sensorOfflineNote;
+      }
 
-      document.getElementById('tileValSoilM').innerHTML = `${soilM}<span>%</span>`;
-      document.getElementById('tileBadgeSoilM').innerText = s.soilBadge;
-      document.getElementById('tileNoteSoilM').innerText = s.soilNote;
+      if (soilMNum !== null) {
+        document.getElementById('tileValSoilM').innerHTML = `${soilMNum.toFixed(1)}<span>%</span>`;
+        document.getElementById('tileBadgeSoilM').innerText = s.soilBadge;
+        document.getElementById('tileNoteSoilM').innerText = s.soilNote;
+      } else {
+        document.getElementById('tileValSoilM').innerHTML = `--<span>%</span>`;
+        document.getElementById('tileBadgeSoilM').innerText = d.sensorOfflineBadge;
+        document.getElementById('tileNoteSoilM').innerText = d.sensorOfflineNote;
+      }
 
-      document.getElementById('tileValSoilT').innerHTML = `${soilT}<span>°C</span>`;
-      document.getElementById('tileBadgeSoilT').innerText = s.soilTBadge;
-      document.getElementById('tileNoteSoilT').innerText = s.soilTNote;
+      if (soilTNum !== null) {
+        document.getElementById('tileValSoilT').innerHTML = `${soilTNum.toFixed(1)}<span>°C</span>`;
+        document.getElementById('tileBadgeSoilT').innerText = s.soilTBadge;
+        document.getElementById('tileNoteSoilT').innerText = s.soilTNote;
+      } else {
+        document.getElementById('tileValSoilT').innerHTML = `--<span>°C</span>`;
+        document.getElementById('tileBadgeSoilT').innerText = d.sensorOfflineBadge;
+        document.getElementById('tileNoteSoilT').innerText = d.sensorOfflineNote;
+      }
 
       // Battery & Solar
-      const batt = Math.min(100, Math.max(0, parseInt(raw.battery_percent ?? 94)));
-      document.getElementById('mDeviceBattTitle').innerText = `${batt}% ${d.batteryLabel}`;
-      const autonomyDays = ((batt / 100) * 47.0).toFixed(0);
-      document.getElementById('mDeviceBattSub').innerText = `${d.batteryRemain} ~${autonomyDays} ${d.unitDays}`;
+      const pwr = raw.power_diagnostics || {};
+      const batt = toNumOrNull(pwr.battery_percent ?? raw.battery_percent);
+      const battV = toNumOrNull(pwr.battery_voltage ?? raw.battery_voltage ?? raw.batt_v);
       const fillBar = document.getElementById('mDeviceBattFill');
-      if (fillBar) fillBar.style.width = `${batt}%`;
 
-      const solarW = parseFloat(raw.solar_watts ?? 18.4).toFixed(1);
-      document.getElementById('mDeviceSolarStatus').innerText = `+${solarW}W Solar`;
-      document.getElementById('mDeviceSolarSub').innerText = d.solarStatus;
+      if (batt !== null) {
+        const clampedBatt = Math.min(100, Math.max(0, Math.round(batt)));
+        const vSuffix = battV !== null ? ` (${battV.toFixed(2)}V)` : '';
+        document.getElementById('mDeviceBattTitle').innerText = `${clampedBatt}% ${d.batteryLabel}${vSuffix}`;
+        const autonomyDays = ((clampedBatt / 100) * 47.0).toFixed(0);
+        document.getElementById('mDeviceBattSub').innerText = `${d.batteryRemain} ~${autonomyDays} ${d.unitDays}`;
+        if (fillBar) fillBar.style.width = `${clampedBatt}%`;
+      } else {
+        document.getElementById('mDeviceBattTitle').innerText = `--% ${d.batteryLabel}`;
+        document.getElementById('mDeviceBattSub').innerText = d.battUnavailable;
+        if (fillBar) fillBar.style.width = '0%';
+      }
+
+      const solarV = toNumOrNull(pwr.solar_voltage ?? raw.solar_voltage ?? raw.solar_v);
+      const powerState = toNumOrNull(pwr.power_state ?? raw.power_state);
+      const solarW = toNumOrNull(pwr.solar_watts ?? raw.solar_watts);
+      if (solarV !== null) {
+        document.getElementById('mDeviceSolarStatus').innerText = `${solarV.toFixed(1)}V Solar`;
+      } else if (solarW !== null) {
+        document.getElementById('mDeviceSolarStatus').innerText = `+${solarW.toFixed(1)}W Solar`;
+      } else {
+        document.getElementById('mDeviceSolarStatus').innerText = `--V Solar`;
+      }
+
+      let solarSubText = d.solarUnavailable;
+      if (solarV !== null || solarW !== null) {
+        if (powerState === 2 || pwr.is_solar_harvesting) solarSubText = d.solarStatus;
+        else if (powerState === 1) solarSubText = d.solarWeak;
+        else if (powerState === 0) solarSubText = d.solarNoSun;
+        else solarSubText = (solarV !== null && solarV >= 13.5) ? d.solarStatus : d.solarNoSun;
+      }
+      document.getElementById('mDeviceSolarSub').innerText = solarSubText;
+
+      // Update Wi-Fi SSID on Device tab
+      const wifiEl = document.getElementById('valWifiNet');
+      if (wifiEl && raw.wifi_ssid) {
+        const rssiPart = raw.wifi_rssi !== null && raw.wifi_rssi !== undefined ? ` (${raw.wifi_rssi} dBm)` : ` (${d.connectedLabel})`;
+        wifiEl.innerText = `${raw.wifi_ssid}${rssiPart}`;
+      }
     }
 
     // --- Weather Forecast Fusion ---
@@ -1343,11 +1441,26 @@
       const h = rect.height;
       ctx.clearRect(0, 0, w, h);
 
-      const points = activeScenarioKey === 'high'
+      const fallbackPoints = activeScenarioKey === 'high'
         ? [1.0, 2.2, 4.0, 6.5, 8.2, 9.8, 10.5, 11.2, 11.8]
         : activeScenarioKey === 'moderate'
         ? [0.5, 1.2, 2.0, 3.4, 4.8, 5.5, 6.2, 6.9, 7.4]
         : [0.0, 0.2, 0.5, 0.8, 1.0, 1.2, 1.1, 1.0, 0.8];
+
+      let points = fallbackPoints;
+      if (liveHistoryPoints.length >= 2) {
+        points = liveHistoryPoints.map(p => Number(p.leaf_wetness_hours ?? 0));
+      } else if (liveHistoryPoints.length === 1) {
+        const v = Number(liveHistoryPoints[0].leaf_wetness_hours ?? 0);
+        points = [v, v];
+      }
+
+      const peakEl = document.getElementById('chartFootPeak');
+      if (peakEl) {
+        const peakVal = Math.max(...points).toFixed(1);
+        const peakLabel = currentLang === 'tl' ? 'Tuktok' : 'Peak';
+        peakEl.innerText = `${peakLabel}: ${peakVal} ${farmerDict[currentLang].unitHours}`;
+      }
 
       const minVal = 0;
       const maxVal = 14;
@@ -1536,6 +1649,13 @@
     if (window.SolanaHardware) {
       window.SolanaHardware.onTelemetry((record) => {
         updateWithLiveTelemetry(record);
+      });
+      window.SolanaHardware.onHistory((records) => {
+        const real = records.filter(r => !r.is_demo);
+        if (real.length > 0) {
+          liveHistoryPoints = real;
+          drawOverviewChart();
+        }
       });
       window.SolanaHardware.onStatusChange((status) => {
         const badge = document.getElementById('nodeStatusBadge');

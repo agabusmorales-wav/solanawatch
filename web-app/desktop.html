@@ -1507,6 +1507,13 @@
 
     // --- Live Hardware Connection & Telemetry Ingestion ---
     let desktopLiveActive = true;
+    let desktopLiveHistory = [];
+
+    function toDesktopNumOrNull(val) {
+      if (val === null || val === undefined || val === '') return null;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : null;
+    }
 
     function toggleDesktopLiveHardware() {
       if (window.SolanaHardware) {
@@ -1524,12 +1531,15 @@
     function updateDesktopWithLiveTelemetry(raw) {
       if (!desktopLiveActive) return;
 
-      const airT = parseFloat(raw.air_temperature ?? 24.0).toFixed(1);
-      const airRH = parseFloat(raw.relative_humidity ?? 70.0).toFixed(1);
-      const soilT = parseFloat(raw.soil_temperature ?? 25.0).toFixed(1);
-      const soilM = parseFloat(raw.soil_moisture ?? 55.0).toFixed(1);
-      const lwd = parseFloat(raw.leaf_wetness_hours ?? 0.0).toFixed(1);
-      
+      const airTNum = toDesktopNumOrNull(raw.air_temperature ?? raw.air_temp_c);
+      const airRHNum = toDesktopNumOrNull(raw.relative_humidity ?? raw.air_rh_pct);
+      const soilTNum = toDesktopNumOrNull(raw.soil_temperature ?? raw.soil_temp_c);
+      const soilMNum = toDesktopNumOrNull(raw.soil_moisture ?? raw.soil_moist_pct);
+      const leafTNum = toDesktopNumOrNull(raw.leaf_temperature ?? raw.leaf_temp_c);
+      const leafRHNum = toDesktopNumOrNull(raw.leaf_wetness ?? raw.leaf_rh_pct);
+      const lwdNum = toDesktopNumOrNull(raw.leaf_wetness_hours) ?? 0.0;
+      const lwd = lwdNum.toFixed(1);
+
       const analysis = raw.disease_analysis || {};
       const lb = analysis.late_blight || { severity_value: 0, risk_level: 'LOW' };
       const bw = analysis.bacterial_wilt || { risk_score: 0.2, risk_level: 'LOW' };
@@ -1540,6 +1550,10 @@
         description: 'Sensors active and within baseline.',
         advisories: []
       };
+
+      activeScenario = (lb.risk_level === 'HIGH' || bw.risk_level === 'HIGH')
+        ? 'high'
+        : ((lb.risk_level === 'MODERATE' || bw.risk_level === 'MODERATE') ? 'moderate' : 'safe');
 
       // Update Banner
       const banner = document.getElementById('desktopHeroBanner');
@@ -1554,19 +1568,62 @@
       // Update Metric Tiles
       document.getElementById('valLwd').innerHTML = `${lwd} <span>hrs</span>`;
       const badgeLwd = document.getElementById('badgeLwd');
-      if (badgeLwd) {
-        badgeLwd.innerText = lb.risk_level === 'HIGH' ? 'Critical Wetness' : lb.risk_level === 'MODERATE' ? 'Warning Accumulation' : 'Optimal (Dry)';
-        badgeLwd.className = `tile-badge ${lb.risk_level === 'HIGH' ? 'badge-red' : lb.risk_level === 'MODERATE' ? 'badge-amber' : 'badge-green'}`;
+      const metaLwd = document.getElementById('metaLwdStatus');
+      if (raw.sensor_status && raw.sensor_status.leaf === false && leafTNum === null && leafRHNum === null) {
+        if (badgeLwd) {
+          badgeLwd.innerText = 'RS485 Offline';
+          badgeLwd.className = 'tile-badge badge-amber';
+        }
+        if (metaLwd) metaLwd.innerText = 'Leaf sensor no response';
+      } else {
+        if (badgeLwd) {
+          badgeLwd.innerText = leafRHNum !== null
+            ? `${leafRHNum.toFixed(1)}% Leaf RH`
+            : (lb.risk_level === 'HIGH' ? 'Critical Wetness' : lb.risk_level === 'MODERATE' ? 'Warning Accumulation' : 'Optimal (Dry)');
+          badgeLwd.className = `tile-badge ${lb.risk_level === 'HIGH' ? 'badge-red' : lb.risk_level === 'MODERATE' ? 'badge-amber' : 'badge-green'}`;
+        }
+        if (metaLwd) {
+          metaLwd.innerText = leafTNum !== null
+            ? `Leaf Temp: ${leafTNum.toFixed(1)}°C`
+            : (lb.risk_level === 'HIGH' ? 'Continuous Water Layer' : 'Foliar Surface Dry');
+        }
       }
 
-      document.getElementById('valAirTemp').innerHTML = `${airT} <span>°C</span>`;
-      document.getElementById('badgeRh').innerText = `${airRH}% RH`;
+      if (airTNum !== null && airRHNum !== null) {
+        document.getElementById('valAirTemp').innerHTML = `${airTNum.toFixed(1)} <span>°C</span>`;
+        document.getElementById('badgeRh').innerText = `${airRHNum.toFixed(1)}% RH`;
+        const metaAir = document.getElementById('metaAirStatus');
+        if (metaAir) metaAir.innerText = airRHNum >= 85 ? 'High Humidity Window' : 'Normal Canopy Air';
+      } else {
+        document.getElementById('valAirTemp').innerHTML = `-- <span>°C</span>`;
+        document.getElementById('badgeRh').innerText = 'DHT22 Fault';
+        const metaAir = document.getElementById('metaAirStatus');
+        if (metaAir) metaAir.innerText = 'Sensor Disconnected';
+      }
 
-      document.getElementById('valSoilM').innerHTML = `${soilM} <span>%</span>`;
-      document.getElementById('badgeSoilM').innerText = `${soilM}% VWC`;
+      if (soilMNum !== null) {
+        document.getElementById('valSoilM').innerHTML = `${soilMNum.toFixed(1)} <span>%</span>`;
+        document.getElementById('badgeSoilM').innerText = `${soilMNum.toFixed(1)}% VWC`;
+        const metaSoilM = document.getElementById('metaSoilMStatus');
+        if (metaSoilM) metaSoilM.innerText = soilMNum >= 75 ? 'Waterlogged Pore Space' : soilMNum >= 50 ? 'Adequate Root Moisture' : 'Dry Root Zone';
+      } else {
+        document.getElementById('valSoilM').innerHTML = `-- <span>%</span>`;
+        document.getElementById('badgeSoilM').innerText = 'Probe Offline';
+        const metaSoilM = document.getElementById('metaSoilMStatus');
+        if (metaSoilM) metaSoilM.innerText = 'Probe Not Connected';
+      }
 
-      document.getElementById('valSoilT').innerHTML = `${soilT} <span>°C</span>`;
-      document.getElementById('badgeSoilT').innerText = `${soilT}°C`;
+      if (soilTNum !== null) {
+        document.getElementById('valSoilT').innerHTML = `${soilTNum.toFixed(1)} <span>°C</span>`;
+        document.getElementById('badgeSoilT').innerText = `${soilTNum.toFixed(1)}°C`;
+        const metaSoilT = document.getElementById('metaSoilTStatus');
+        if (metaSoilT) metaSoilT.innerText = soilTNum >= 28 ? 'Optimal Bacterial Zone' : 'Normal Root Temp';
+      } else {
+        document.getElementById('valSoilT').innerHTML = `-- <span>°C</span>`;
+        document.getElementById('badgeSoilT').innerText = 'DS18B20 Fault';
+        const metaSoilT = document.getElementById('metaSoilTStatus');
+        if (metaSoilT) metaSoilT.innerText = 'Sensor Not Found';
+      }
 
       // Update Advisories
       if (adv.advisories && adv.advisories.length >= 3) {
@@ -1578,34 +1635,54 @@
         document.getElementById('actDesc3').innerText = adv.advisories[2].desc;
       }
 
-      // Update Power Diagnostics & Autonomy (Idea 7)
+      // Update Power Diagnostics & Autonomy
       const pwr = raw.power_diagnostics || {};
-      const battPct = pwr.battery_percent ?? parseInt(raw.battery_percent ?? 90);
-      const battV = (pwr.battery_voltage ?? parseFloat(raw.battery_voltage ?? 12.8)).toFixed(2);
-      const solarV = (pwr.solar_voltage ?? parseFloat(raw.solar_voltage ?? 17.5)).toFixed(1);
-      const autonomyDays = pwr.remaining_autonomy_days ?? ((battPct / 100) * 47.0).toFixed(1);
-      const isHarvesting = pwr.is_solar_harvesting ?? (parseFloat(solarV) >= 13.5);
+      const battPct = toDesktopNumOrNull(pwr.battery_percent ?? raw.battery_percent);
+      const battV = toDesktopNumOrNull(pwr.battery_voltage ?? raw.battery_voltage ?? raw.batt_v);
+      const solarV = toDesktopNumOrNull(pwr.solar_voltage ?? raw.solar_voltage ?? raw.solar_v);
+      const powerState = toDesktopNumOrNull(pwr.power_state ?? raw.power_state);
+      const autonomyDays = battPct !== null ? (pwr.remaining_autonomy_days ?? ((battPct / 100) * 47.0).toFixed(1)) : '--';
+      const isHarvesting = powerState !== null ? powerState === 2 : (pwr.is_solar_harvesting ?? (solarV !== null && solarV >= 13.5));
 
       const pwrBatEl = document.getElementById('powerBatteryVal');
-      if (pwrBatEl) pwrBatEl.innerHTML = `${battPct}% <span style="font-size: 13px; font-weight: 600; color: var(--text-secondary);">(${battV}V)</span>`;
+      if (pwrBatEl) {
+        pwrBatEl.innerHTML = battPct !== null && battV !== null
+          ? `${Math.round(battPct)}% <span style="font-size: 13px; font-weight: 600; color: var(--text-secondary);">(${battV.toFixed(2)}V)</span>`
+          : `--% <span style="font-size: 13px; font-weight: 600; color: var(--text-secondary);">(No Sensor)</span>`;
+      }
 
       const pwrDaysEl = document.getElementById('powerAutonomyDays');
       if (pwrDaysEl) pwrDaysEl.innerHTML = `${autonomyDays} <span style="font-size: 13px; font-weight: 600;">Days</span>`;
 
       const pwrSolarEl = document.getElementById('powerSolarV');
-      if (pwrSolarEl) pwrSolarEl.innerText = `${solarV}V`;
+      if (pwrSolarEl) pwrSolarEl.innerText = solarV !== null ? `${solarV.toFixed(2)}V` : '--V';
 
       const solarBadge = document.getElementById('solarChargeBadge');
       if (solarBadge) {
-        solarBadge.innerText = isHarvesting ? '☀️ MPPT Active' : '🌙 Discharging';
-        solarBadge.className = `tile-badge ${isHarvesting ? 'badge-green' : 'badge-amber'}`;
+        if (solarV === null) {
+          solarBadge.innerText = 'No Solar Sensor';
+          solarBadge.className = 'tile-badge badge-amber';
+        } else if (powerState === 2 || isHarvesting) {
+          solarBadge.innerText = '☀️ Solar Charging';
+          solarBadge.className = 'tile-badge badge-green';
+        } else if (powerState === 1) {
+          solarBadge.innerText = '⛅ Sun Too Weak';
+          solarBadge.className = 'tile-badge badge-amber';
+        } else {
+          solarBadge.innerText = '🌙 No Sun';
+          solarBadge.className = 'tile-badge badge-amber';
+        }
       }
 
       // Sidebar battery and solar updates
       const sideBat = document.getElementById('sideHwBat');
-      if (sideBat) sideBat.innerText = `${battPct}% (${battV}V)`;
+      if (sideBat) {
+        sideBat.innerText = battPct !== null && battV !== null ? `${Math.round(battPct)}% (${battV.toFixed(2)}V)` : '--';
+      }
       const sideSolar = document.getElementById('sideSolarVal');
-      if (sideSolar) sideSolar.innerText = isHarvesting ? `+${(parseFloat(solarV) * 1.1).toFixed(1)} W` : '0.0 W';
+      if (sideSolar) {
+        sideSolar.innerText = solarV !== null ? (isHarvesting ? `${solarV.toFixed(1)}V (Chg)` : `${solarV.toFixed(1)}V`) : '--';
+      }
 
       // Re-draw Canvas
       drawMacCanvas();
@@ -1659,6 +1736,13 @@
       window.SolanaHardware.onTelemetry((record) => {
         updateDesktopWithLiveTelemetry(record);
       });
+      window.SolanaHardware.onHistory((records) => {
+        const real = records.filter(r => !r.is_demo);
+        if (real.length > 0) {
+          desktopLiveHistory = real;
+          drawMacCanvas();
+        }
+      });
       window.SolanaHardware.onStatusChange((status) => {
         if (status === 'connected') {
           desktopLiveActive = true;
@@ -1689,11 +1773,19 @@
       const isHigh = activeScenario === 'high';
       const isMod = activeScenario === 'moderate';
 
-      const points = isHigh
+      const fallbackPoints = isHigh
         ? [1.2, 1.8, 3.2, 4.5, 6.0, 7.8, 9.4, 10.1, 11.0, 11.8]
         : isMod
         ? [0.4, 0.8, 1.6, 2.5, 3.8, 4.9, 5.8, 6.3, 7.0, 7.4]
         : [0.2, 0.3, 0.5, 0.8, 1.0, 1.2, 1.1, 0.9, 0.6, 0.3];
+
+      let points = fallbackPoints;
+      if (desktopLiveActive && desktopLiveHistory.length >= 2) {
+        points = desktopLiveHistory.map(p => Number(p.leaf_wetness_hours ?? 0));
+      } else if (desktopLiveActive && desktopLiveHistory.length === 1) {
+        const v = Number(desktopLiveHistory[0].leaf_wetness_hours ?? 0);
+        points = [v, v];
+      }
 
       const minVal = 0;
       const maxVal = 14;

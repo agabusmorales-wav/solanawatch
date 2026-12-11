@@ -30,10 +30,12 @@
     lastReading: null,
     lastLatencyMs: null,
     lastPacketTime: null,
+    lastHistory: [],
     nodeId: 'SOLANA-NODE-01',
     listeners: {
       telemetry: [],
-      status: []
+      status: [],
+      history: []
     },
 
     init: function () {
@@ -61,6 +63,10 @@
 
     onTelemetry: function (fn) {
       this.listeners.telemetry.push(fn);
+    },
+
+    onHistory: function (fn) {
+      this.listeners.history.push(fn);
     },
 
     onStatusChange: function (fn) {
@@ -108,7 +114,7 @@
         const timeout = setTimeout(() => controller.abort(), 2500);
         
         // Try health endpoint first
-        const resp = await fetch(`${this.apiUrl}/api/health`, { signal: controller.signal });
+        const resp = await fetch(`${this.apiUrl}/api/health`, { signal: controller.signal, cache: 'no-store' });
         clearTimeout(timeout);
         
         if (resp.ok) {
@@ -122,7 +128,7 @@
         try {
           const controller2 = new AbortController();
           const timeout2 = setTimeout(() => controller2.abort(), 2000);
-          const resp2 = await fetch(`${this.apiUrl}/api/telemetry`, { signal: controller2.signal });
+          const resp2 = await fetch(`${this.apiUrl}/api/telemetry`, { signal: controller2.signal, cache: 'no-store' });
           clearTimeout(timeout2);
           if (resp2.ok) {
             this.lastLatencyMs = Math.round(performance.now() - start);
@@ -137,6 +143,21 @@
       return false;
     },
 
+    fetchHistory: async function (limit = 48) {
+      try {
+        const resp = await fetch(`${this.apiUrl}/api/telemetry/history?limit=${limit}`, { cache: 'no-store' });
+        if (resp.ok) {
+          const json = await resp.json();
+          if (Array.isArray(json.data)) {
+            this.lastHistory = json.data;
+            this.listeners.history.forEach(fn => fn(json.data));
+            return json.data;
+          }
+        }
+      } catch (e) {}
+      return null;
+    },
+
     fetchLatest: async function () {
       const start = performance.now();
       try {
@@ -145,22 +166,22 @@
 
         // Fetch from backend endpoint
         let endpoint = `${this.apiUrl}/api/telemetry/latest`;
-        let resp = await fetch(endpoint, { signal: controller.signal });
+        let resp = await fetch(endpoint, { signal: controller.signal, cache: 'no-store' });
         clearTimeout(timeout);
 
         if (!resp.ok && resp.status === 404) {
           // Direct ESP32 endpoint fallback
-          resp = await fetch(`${this.apiUrl}/api/telemetry`);
+          resp = await fetch(`${this.apiUrl}/api/telemetry`, { cache: 'no-store' });
         }
 
         if (resp.ok) {
           const json = await resp.json();
           this.lastLatencyMs = Math.round(performance.now() - start);
           this.isConnected = true;
-          this.lastPacketTime = new Date();
 
           const record = json.telemetry || json;
           this.lastReading = record;
+          this.lastPacketTime = record.recorded_at ? new Date(record.recorded_at) : new Date();
           this.nodeId = record.node_id || this.nodeId;
 
           // Dispatch to UI listeners
@@ -168,8 +189,11 @@
           this.notifyStatus('connected', {
             nodeId: this.nodeId,
             latencyMs: this.lastLatencyMs,
-            timestamp: this.lastPacketTime
+            timestamp: this.lastPacketTime,
+            wifiRssi: record.wifi_rssi,
+            isDemo: Boolean(record.is_demo)
           });
+          this.fetchHistory(48);
           return record;
         } else {
           throw new Error(`Server returned HTTP ${resp.status}`);
@@ -313,15 +337,24 @@
       const latencyVal = document.getElementById('hwModalLatency');
       const lastSeenVal = document.getElementById('hwModalLastSeen');
       const nodeVal = document.getElementById('hwModalNode');
+      const rssiVal = document.getElementById('hwModalRssi');
 
       if (!statusPill) return;
 
       if (status === 'connected') {
-        statusPill.innerHTML = '<span style="color:#34c759;">●</span> CONNECTED (ONLINE)';
+        statusPill.innerHTML = details?.isDemo
+          ? '<span style="color:#ff9500;">●</span> BACKEND ONLINE (DEMO SEED)'
+          : '<span style="color:#34c759;">●</span> CONNECTED (LIVE ARDUINO)';
         statusPill.className = 'hw-status-pill online';
         if (latencyVal) latencyVal.innerText = `${details.latencyMs || 20} ms`;
-        if (lastSeenVal) lastSeenVal.innerText = new Date().toLocaleTimeString();
+        if (lastSeenVal) {
+          const ts = details.timestamp instanceof Date && !isNaN(details.timestamp) ? details.timestamp : new Date();
+          lastSeenVal.innerText = ts.toLocaleTimeString();
+        }
         if (nodeVal) nodeVal.innerText = details.nodeId || this.nodeId;
+        if (rssiVal && details.wifiRssi !== undefined && details.wifiRssi !== null) {
+          rssiVal.innerText = `${details.wifiRssi} dBm`;
+        }
       } else if (status === 'connecting') {
         statusPill.innerHTML = '<span style="color:#ff9500;">●</span> CONNECTING...';
         statusPill.className = 'hw-status-pill connecting';
